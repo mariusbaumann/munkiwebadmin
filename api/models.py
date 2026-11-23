@@ -7,6 +7,8 @@ import sys
 import logging
 import platform
 
+from api.utils.names import safe_name
+
 LOGGER = logging.getLogger('munkiwebadmin')
 MUNKI_REPO_URL = settings.MUNKI_REPO_URL
 MUNKI_REPO_PLUGIN = settings.MUNKI_REPO_PLUGIN
@@ -67,6 +69,14 @@ class FileAlreadyExistsError(FileError):
     pass
 
 
+def _refuse_new_name_with_spaces(kind, pathname):
+    '''New files must not have spaces; existing ones may still be saved'''
+    if pathname != safe_name(pathname) and pathname not in repo.itemlist(kind):
+        raise FileWriteError(
+            'File names in the repo must not contain spaces: %s (use %s)'
+            % (pathname, safe_name(pathname)))
+
+
 # kinds whose changes make the catalogs stale (icons: makecatalogs hashes them)
 CATALOG_KINDS = ('pkgsinfo', 'icons')
 
@@ -106,6 +116,7 @@ class MunkiRepo(object):
     @classmethod
     def write(cls, data, kind, pathname):
         '''Writes a text data to (plist) file'''
+        _refuse_new_name_with_spaces(kind, pathname)
         try:
             repo.put(kind + '/' + pathname, writePlistToString(data))
             LOGGER.info('Wrote %s/%s', kind, pathname)
@@ -117,6 +128,7 @@ class MunkiRepo(object):
     @classmethod
     def writedata(cls, data, kind, pathname):
         '''Writes a text data to file'''
+        _refuse_new_name_with_spaces(kind, pathname)
         try:
             repo.put(kind + '/' + pathname, data)
             LOGGER.info('Wrote %s/%s', kind, pathname)

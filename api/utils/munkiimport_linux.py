@@ -25,6 +25,8 @@ from xml.dom import minidom
 
 # import munkitools
 from django.conf import settings
+
+from api.utils.names import safe_name
 MUNKITOOLS_DIR = settings.MUNKITOOLS_DIR
 sys.path.append(MUNKITOOLS_DIR)
 from munkilib.admin.common import list_items_of_kind
@@ -196,8 +198,8 @@ def copy_item_to_repo(repo, itempath, vers, subdirectory=''):
     Renames the item if an item already exists with that name.
     Returns the relative path to the item."""
 
-    destination_path = os.path.join('pkgs', subdirectory)
-    item_name = os.path.basename(itempath)
+    destination_path = os.path.join('pkgs', safe_name(subdirectory))
+    item_name = safe_name(os.path.basename(itempath))
     destination_path_name = os.path.join(destination_path, item_name)
 
     # don't copy if the file is already in the repo
@@ -213,7 +215,7 @@ def copy_item_to_repo(repo, itempath, vers, subdirectory=''):
     if vers:
         if not name.endswith(vers):
             # add the version number to the end of the filename
-            item_name = '%s-%s%s' % (name, vers, ext)
+            item_name = safe_name('%s-%s%s' % (name, vers, ext))
             destination_path_name = os.path.join(destination_path, item_name)
 
     index = 0
@@ -225,7 +227,7 @@ def copy_item_to_repo(repo, itempath, vers, subdirectory=''):
         #print 'File %s already exists...' % destination_path_name
         # try appending numbers until we have a unique name
         index += 1
-        item_name = '%s__%s%s' % (name, index, ext)
+        item_name = safe_name('%s__%s%s' % (name, index, ext))
         destination_path_name = os.path.join(destination_path, item_name)
 
     try:
@@ -1517,15 +1519,15 @@ def copy_pkginfo_to_repo(repo, pkginfo, subdirectory=''):
     """Saves pkginfo to <munki_repo>/pkgsinfo/subdirectory"""
     # less error checking because we copy the installer_item
     # first and bail if it fails...
-    destination_path = os.path.join('pkgsinfo', subdirectory)
+    destination_path = os.path.join('pkgsinfo', safe_name(subdirectory))
     pkginfo_ext = pref('pkginfo_extension') or ''
     if pkginfo_ext and not pkginfo_ext.startswith('.'):
         pkginfo_ext = '.' + pkginfo_ext
     arch = determine_arch(pkginfo)
     if arch:
         arch = "-%s" % arch
-    pkginfo_name = '%s-%s%s%s' % (pkginfo['name'], pkginfo['version'],
-                            arch, pkginfo_ext)
+    pkginfo_name = safe_name('%s-%s%s%s' % (pkginfo['name'], pkginfo['version'],
+                                            arch, pkginfo_ext))
     pkginfo_path = os.path.join(destination_path, pkginfo_name)
     index = 0
     try:
@@ -1534,8 +1536,8 @@ def copy_pkginfo_to_repo(repo, pkginfo, subdirectory=''):
         raise RepoCopyError(u'Unable to get list of current pkgsinfo: %s' % err) from err
     while pkginfo_path in pkgsinfo_list:
         index += 1
-        pkginfo_name = '%s-%s%s__%s%s' % (pkginfo['name'], pkginfo['version'],
-                                        arch, index, pkginfo_ext)
+        pkginfo_name = safe_name('%s-%s%s__%s%s' % (
+            pkginfo['name'], pkginfo['version'], arch, index, pkginfo_ext))
         pkginfo_path = os.path.join(destination_path, pkginfo_name)
 
     try:

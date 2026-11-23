@@ -17,8 +17,8 @@ from django.conf import settings
 from django.utils.timezone import now 
 from django.contrib.auth.models import User 
 
-from api.models import MunkiRepo
-from api.models import FileReadError, \
+from api.models import MunkiRepo, safe_name
+from api.models import FileReadError, FileWriteError, \
                        FileDoesNotExistError, FileDeleteError
 
 from manifests.models import ManifestFile
@@ -164,6 +164,11 @@ def decode_to_string(data):
     except Exception:
         return None
 
+
+
+def write_failed(err):
+    '''A refused write (e.g. a new file name with spaces) as a 400'''
+    return Response({'result': 'failed', 'detail': str(err)}, status=400)
 
 class PlistXMLParser(BaseParser):
     """
@@ -390,14 +395,20 @@ class ManifestsDetailAPIView(GenericAPIView, ListModelMixin, CreateModelMixin, D
     def post(self, request, *args, **kwargs):
         serializer = ManifestSerializer(data=request.data)
         if serializer.is_valid():
-            MunkiRepo.write(serializer.data, "manifests", kwargs['filepath'])
+            try:
+                MunkiRepo.write(serializer.data, "manifests", kwargs['filepath'])
+            except FileWriteError as err:
+                return write_failed(err)
             return Response(serializer.data, status=201)
         return Response(serializer.errors, status=400) 
     
     def put(self, request, *args, **kwargs):
         serializer = ManifestSerializer(data=request.data)
         if serializer.is_valid():
-            MunkiRepo.write(serializer.data, "manifests", kwargs['filepath'])
+            try:
+                MunkiRepo.write(serializer.data, "manifests", kwargs['filepath'])
+            except FileWriteError as err:
+                return write_failed(err)
             return Response(serializer.data, status=201)
         return Response(serializer.errors, status=400)
     
@@ -515,7 +526,10 @@ class PkgsinfoDetailAPIView(GenericAPIView, ListModelMixin):
     
     def post(self, request, *args, **kwargs):
         if request.data:
-            MunkiRepo.write(request.data, "pkgsinfo", kwargs['filepath'])
+            try:
+                MunkiRepo.write(request.data, "pkgsinfo", kwargs['filepath'])
+            except FileWriteError as err:
+                return write_failed(err)
             return Response({}, status=201)
         return Response({}, status=400)
 
@@ -622,7 +636,8 @@ class PkgsDetailAPIView(GenericAPIView, ListModelMixin):
         # Define destination path in the repo using filepath from kwargs
         if 'filepath' not in kwargs:
             return Response({'error': 'No filepath provided'}, status=400)
-        filepath = kwargs['filepath']  # Get filepath from URL
+        # no spaces in repo paths, e.g. "Admin By Request.pkg"
+        filepath = safe_name(kwargs['filepath'])
 
         # Save the file using MunkiRepo.writedata
         try:
@@ -650,16 +665,16 @@ class PkgsDetailAPIView(GenericAPIView, ListModelMixin):
   
             pkginfo_ext = ".plist"
             destination_path = os.path.dirname(filepath)
-            pkginfo_name = '%s-%s%s%s' % (pkginfo['name'], pkginfo['version'],
-                                    arch, pkginfo_ext)
-            pkginfo_path = os.path.join(destination_path, pkginfo_name) 
+            pkginfo_name = safe_name('%s-%s%s%s' % (
+                pkginfo['name'], pkginfo['version'], arch, pkginfo_ext))
+            pkginfo_path = os.path.join(destination_path, pkginfo_name)
 
             index = 0
             pkgsinfo_list = MunkiRepo.list('pkgsinfo')
             while pkginfo_path in pkgsinfo_list:
                 index += 1
-                pkginfo_name = '%s-%s%s__%s%s' % (pkginfo['name'], pkginfo['version'],
-                                                arch, index, pkginfo_ext)
+                pkginfo_name = safe_name('%s-%s%s__%s%s' % (
+                    pkginfo['name'], pkginfo['version'], arch, index, pkginfo_ext))
                 pkginfo_path = os.path.join(destination_path, pkginfo_name)
 
             # Add metadata to the pkginfo
@@ -718,20 +733,21 @@ class PkgsDetailAPIView(GenericAPIView, ListModelMixin):
         if vers:
             if not name.endswith(vers):
                 # add the version number to the end of the filename
-                item_name = '%s-%s%s' % (name, vers, ext)
+                item_name = safe_name('%s-%s%s' % (name, vers, ext))
                 pkg_path = os.path.join(destination_path, item_name)
 
         pkgs_list = MunkiRepo.list('pkgs')
         while pkg_path in pkgs_list:
             index += 1
-            item_name = '%s__%s%s' % (name, index, ext)
+            item_name = safe_name('%s__%s%s' % (name, index, ext))
             pkg_path = os.path.join(destination_path, item_name)
         
         # upload the file
         try:
             MunkiRepo.writedata(file_data, "pkgs", pkg_path)
         except Exception as err:
-            return Response({'error': 'Failed to write file'}, status=500)
+            LOGGER.exception('Failed to write %s', pkg_path)
+            return Response({'error': 'Failed to write file: %s' % err}, status=500)
         
         # Set the installer_item_location to the filepath
         pkginfo['installer_item_location'] = pkg_path
@@ -740,7 +756,8 @@ class PkgsDetailAPIView(GenericAPIView, ListModelMixin):
         try:
             MunkiRepo.write(pkginfo, "pkgsinfo", pkginfo_path)
         except Exception as err:
-            return Response({'error': 'Failed to write pkginfo'}, status=500)
+            LOGGER.exception('Failed to write pkginfo %s', pkginfo_path)
+            return Response({'error': 'Failed to write pkginfo: %s' % err}, status=500)
 
         # Return the path to the new pkginfo to open the editor
         return Response({'message': 'Upload and pkginfo creation successful', 'pkginfo_path': pkginfo_path}, status=201)
@@ -828,7 +845,10 @@ class IconsDetailAPIView(GenericAPIView, ListModelMixin):
             imgBase64 = request.data['img'].split(',')[1].replace(" ", "+")
             img = base64.b64decode(imgBase64)
 
-            MunkiRepo.writedata(img, "icons", kwargs['filepath'])
+            try:
+                MunkiRepo.writedata(img, "icons", kwargs['filepath'])
+            except FileWriteError as err:
+                return write_failed(err)
             return Response({}, status=201)
         return Response({}, status=400)
     

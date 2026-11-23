@@ -114,3 +114,11 @@ document.addEventListener("DOMContentLoaded", function () {
     // Alle 10 Sekunden aktualisieren
     setInterval(fetchActiveUsers, 10000);
 });
+// repo file names must not contain spaces: turn them into underscores while typing
+document.addEventListener('input', function (event) {
+    var field = event.target;
+    if (!field.matches || !field.matches('[data-no-spaces]') || !/\s/.test(field.value)) return;
+    var pos = field.selectionStart;
+    field.value = field.value.replace(/\s/g, '_');
+    field.setSelectionRange(pos, pos);
+});
